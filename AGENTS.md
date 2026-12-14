@@ -52,7 +52,7 @@ uv run campus --help
 ## GitHub
 
 - 账号固定用 `Claude-Kode`
-- 仓库: https://github.com/Claude-Kode/campus-agent (private)
+- 仓库: https://github.com/Claude-Kode/campus-agent (public)
 - 推送前确认 `vault/` `data/` `.auth/` 没有被加入
 - 本机需要代理: `HTTPS_PROXY=http://127.0.0.1:7877`
 
