@@ -1,12 +1,18 @@
-"""把本周日程导出成 md + png, 默认放桌面."""
+"""把本周日程 / 课表 导出成 md + png.
+
+默认主存档放 data/out/schedule/<周次_日期_日程>/, 图片额外复制一份到桌面.
+"""
 
 from __future__ import annotations
 
+import shutil
+from datetime import date
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
 from campus import agenda
+from campus.config import DATA_DIR
 
 
 def desktop_dir() -> Path:
@@ -22,6 +28,20 @@ def desktop_dir() -> Path:
             return candidate
     target = home / "Desktop"
     target.mkdir(parents=True, exist_ok=True)
+    return target
+
+
+def archive_dir(name: str) -> Path:
+    """一次生成一个文件夹: data/out/schedule/<name>/."""
+    path = DATA_DIR / "out" / "schedule" / name
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _copy_image_to_desktop(path: Path) -> Path:
+    desk = desktop_dir()
+    target = desk / path.name
+    shutil.copy2(path, target)
     return target
 
 
@@ -60,13 +80,24 @@ def export_week(
     data: dict,
     anchor=None,
     out_dir: str | Path | None = None,
+    copy_desktop: bool = True,
 ) -> tuple[Path, Path]:
-    """写 本周日程.md / 本周日程.png, 返回两个路径."""
-    out = Path(out_dir).expanduser() if out_dir else desktop_dir()
+    """写 本周日程.md / 本周日程.png. 默认存到归档文件夹并把图片复制到桌面."""
+    anchor = anchor or date.today()
+    if out_dir:
+        out = Path(out_dir).expanduser()
+        stem = "本周日程"
+        archive = False
+    else:
+        week = agenda.week_number(data, anchor)
+        monday, _ = agenda.week_bounds(anchor)
+        stem = f"第{week}周_{monday:%m-%d}_日程" if week else f"日程_{anchor:%m-%d}"
+        out = archive_dir(stem)
+        archive = True
     out.mkdir(parents=True, exist_ok=True)
 
-    md_path = out / "本周日程.md"
-    png_path = out / "本周日程.png"
+    md_path = out / f"{stem}.md"
+    png_path = out / f"{stem}.png"
 
     md_path.write_text(agenda.render_markdown(data, anchor), encoding="utf-8")
 
@@ -79,6 +110,8 @@ def export_week(
         _shot_card(page, png_path)
         browser.close()
 
+    if archive and copy_desktop:
+        _copy_image_to_desktop(png_path)
     return md_path, png_path
 
 
@@ -92,11 +125,24 @@ def export_grid(
     pending: list[str] | None = None,
     layout: str = "v",
     dates: list[str] | None = None,
+    archive_name: str | None = None,
+    copy_desktop: bool = True,
 ) -> tuple[Path, Path]:
-    """写 {stem}.md / {stem}.png, 返回两个路径. layout: v 竖版 / h 横版."""
+    """写 {stem}.md / {stem}.png, 返回两个路径.
+
+    给了 archive_name 且没指定 out_dir 时, 存到 data/out/schedule/<archive_name>/,
+    并把图片复制一份到桌面.
+    """
     from campus import grid
 
-    out = Path(out_dir).expanduser() if out_dir else desktop_dir()
+    archive = False
+    if out_dir:
+        out = Path(out_dir).expanduser()
+    elif archive_name:
+        out = archive_dir(archive_name)
+        archive = True
+    else:
+        out = desktop_dir()
     out.mkdir(parents=True, exist_ok=True)
 
     md_path = out / f"{stem}.md"
@@ -126,6 +172,8 @@ def export_grid(
         _shot_card(page, png_path)
         browser.close()
 
+    if archive and copy_desktop:
+        _copy_image_to_desktop(png_path)
     return md_path, png_path
 
 

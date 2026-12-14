@@ -386,6 +386,72 @@ def zhs_report_cmd(
 # ---------------------------------------------------------------- 日程表
 
 
+@app.command("sync")
+def sync_cmd(
+    force: bool = typer.Option(False, "--force", help="忽略 24 小时阈值, 全部刷新"),
+    hours: int = typer.Option(24, "--hours", help="超过多少小时未刷新就同步"),
+    only: str = typer.Option("", "--only", help="只刷指定平台, 逗号分隔"),
+) -> None:
+    """全平台异步同步: 超过 N 小时才刷新, 需要人工的窗口并行弹出."""
+    from campus import sync
+
+    only_list = [x.strip() for x in only.split(",") if x.strip()] if only else None
+    results = sync.run(force=force, hours=hours, only=only_list)
+
+    if "_skipped" in results:
+        skipped = results["_skipped"]
+        todo = results["_todo"]
+        if not todo:
+            console.print(f"全部平台在 {hours} 小时内已刷新, 无需同步: {', '.join(skipped)}")
+            return
+        console.print(f"待刷新: {', '.join(todo)}  (跳过: {', '.join(skipped)})")
+
+    for platform, status in results.items():
+        if platform.startswith("_"):
+            continue
+        console.print(f"{platform:<12} {status}")
+    needs = [p for p, s in results.items() if isinstance(s, str) and s.startswith("needs_")]
+    if needs:
+        console.print(f"[yellow]需要人工: {', '.join(needs)}[/]")
+
+
+@app.command("sync-status")
+def sync_status_cmd() -> None:
+    """查看各平台上次刷新时间."""
+    from datetime import datetime
+
+    from campus import sync as sync_mod
+
+    state = sync_mod.load_state()
+    now = datetime.now()
+    for p in sync_mod.PLATFORMS:
+        raw = state.get(p)
+        if raw:
+            last = datetime.strptime(raw, "%Y-%m-%d %H:%M:%S")
+            age = (now - last).total_seconds() / 3600
+            flag = "过期" if age >= 24 else "新鲜"
+            console.print(f"{p:<12} {raw}  {age:.1f}h  {flag}")
+        else:
+            console.print(f"{p:<12} 从未刷新")
+    if sync_mod.STATE.exists():
+        console.print(f"[dim]{sync_mod.STATE}[/]")
+
+
+@app.command("send")
+def send_cmd(
+    files: list[str] = typer.Argument(..., help="要发送的文件"),
+    subject: str = typer.Option("", "--subject", "-s", help="邮件主题"),
+) -> None:
+    """通过 QQ 邮箱把文件发给自己 (默认 195634516@qq.com)."""
+    from campus import mail
+
+    try:
+        to = mail.send(files, subject=subject)
+    except Exception as exc:
+        raise SystemExit(f"发送失败: {exc}")
+    console.print(f"已发送 -> {to}")
+
+
 @app.command("profile")
 def profile_cmd() -> None:
     """显示当前个人信息 (密码脱敏), 数据来自 vault/credentials.json."""
@@ -636,9 +702,10 @@ def cal_skip(
 @cal_app.command("export")
 def cal_export(
     offset: int = typer.Option(0, "--offset", "-o", help="0 本周, -1 上周, 1 下周"),
-    out: str = typer.Option(None, "--out", help="输出目录, 默认桌面"),
+    out: str = typer.Option(None, "--out", help="输出目录, 默认归档到 data/out/schedule"),
+    send: bool = typer.Option(False, "--send", help="生成后发到 QQ 邮箱"),
 ) -> None:
-    """导出本周日程的 md 和 png 到桌面."""
+    """导出本周日程的 md 和 png (归档 + 桌面图片副本)."""
     from datetime import date, timedelta
 
     from campus import agenda, exporter
@@ -647,6 +714,14 @@ def cal_export(
     md_path, png_path = exporter.export_week(agenda.load(), anchor, out)
     console.print(f"md : {md_path}")
     console.print(f"png: {png_path}")
+    if send:
+        from campus import mail
+
+        try:
+            to = mail.send([png_path], subject="本周日程")
+            console.print(f"已发送 -> {to}")
+        except Exception as exc:
+            console.print(f"[red]发送失败: {exc}[/]")
 
 
 @cal_app.command("import")
@@ -819,6 +894,7 @@ def kb_cmd(
     week: int = typer.Option(None, "--week", "-w", help="只看第 N 周, 不填为整学期"),
     layout: str = typer.Option("v", "--layout", "-l", help="v 竖版 (默认) / h 横版"),
     export: bool = typer.Option(True, "--export/--no-export", help="是否导出 md + png"),
+    send: bool = typer.Option(False, "--send", help="生成后发到 QQ 邮箱"),
 ) -> None:
     """学期课表: 教务理论课 + 实践教学实验课, 合并成一张周表."""
     from datetime import date, timedelta
@@ -873,14 +949,31 @@ def kb_cmd(
         lab_rows,
         Path(out).expanduser() if out else None,
         title=title,
-        stem=f"第{week}周课表" if week else "课表",
+        stem=(
+            f"第{week}周_{start:%m-%d}_日程_课表"
+            if week
+            else f"全学期_{date.today():%m-%d}_课表"
+        ),
         extras=extras,
         pending=pending,
         layout=layout,
         dates=dates,
+        archive_name=(
+            f"第{week}周_{start:%m-%d}_日程"
+            if week
+            else f"全学期_{date.today():%m-%d}_课表"
+        ),
     )
     console.print(f"md : {md_path}")
     console.print(f"png: {png_path}")
+    if send:
+        from campus import mail
+
+        try:
+            to = mail.send([png_path], subject=title)
+            console.print(f"已发送 -> {to}")
+        except Exception as exc:
+            console.print(f"[red]发送失败: {exc}[/]")
 
 
 # ---------------------------------------------------------------- 实践教学
