@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# 登录态与原始抓包都是本机私有数据, 永不入库
+.auth/
+data/
+vault/
+config/local.json
+*.session.json
+
+# 环境变量与密钥
+.env
+.env.*
+*.log
+*.bak
+*.bak-*
