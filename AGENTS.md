@@ -49,6 +49,13 @@ uv run campus --help
 - 图片模板: `assets/templates/kb-template.png` (竖版课表, 脚本 `scripts/make_template.py`)
 - 排除名单 `EXCLUDED` 在 `campus/collectors/jwxt/timetable.py` 与 `campus/grid.py`
 
+## GitHub
+
+- 账号固定用 `Claude-Kode`
+- 仓库: https://github.com/Claude-Kode/campus-agent (private)
+- 推送前确认 `vault/` `data/` `.auth/` 没有被加入
+- 本机需要代理: `HTTPS_PROXY=http://127.0.0.1:7877`
+
 ## 触发
 
 - 固定查询: 桌面 bat 或定时任务, 0 token
